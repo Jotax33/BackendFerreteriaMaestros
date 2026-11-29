@@ -1,95 +1,58 @@
 import express from 'express';
 import bcrypt from 'bcrypt';
-import pool from '../config/db.js';
-import { verificarToken, requiereRol, verificarPropietarioOAdmin } from '../midlewares/auth.js';
+import * as repo from '../repositories/usuariosRepository.js';
+import {
+  verificarToken, requiereAdmin, validarIdParam, verificarPropietarioOAdmin,
+} from '../midlewares/auth.js';
 import { validarRegistro, validarActualizacionUsuario } from '../midlewares/validad.js';
+import { ROL, ROLES_VALIDOS, MENSAJE_ROLES, DOMINIO_ADMIN, esCorreoMaestros, errorCorreoParaRol } from '../utils/roles.js';
 
 const router = express.Router();
 
 /**
  * @swagger
- * /api/usuarios:
+ * /api/v1/usuarios:
  *   get:
- *     summary: Listar todos los usuarios (Solo Administrador)
+ *     summary: Listar todos los usuarios (solo Administrador)
  *     tags: [Usuarios]
- *     security:
- *       - bearerAuth: []
+ *     security: [{ bearerAuth: [] }]
  *     responses:
- *       200:
- *         description: Lista completa de usuarios
- *       401:
- *         description: Token no proporcionado o inválido
- *       403:
- *         description: Requiere rol Administrador
+ *       200: { description: Lista de usuarios }
+ *       401: { description: Token no proporcionado o inválido }
+ *       403: { description: Requiere rol Administrador }
  */
-router.get('/', verificarToken, requiereRol('Administrador'), async (req, res) => {
-  try {
-    const result = await pool.query(`
-      SELECT u.id, u.nombre, u.email, u.activo, u.creado_en, u.rol_id, r.nombre AS rol
-      FROM usuarios u
-      JOIN roles r ON u.rol_id = r.id
-      ORDER BY u.id ASC
-    `);
-    res.status(200).json(result.rows);
-  } catch (error) {
-    console.error('Error al listar usuarios:', error);
-    res.status(500).json({ error: 'Error interno al obtener usuarios.' });
-  }
+router.get('/', verificarToken, requiereAdmin, async (req, res) => {
+  res.status(200).json(await repo.listar());
 });
 
 /**
  * @swagger
- * /api/usuarios/{id}:
+ * /api/v1/usuarios/{id}:
  *   get:
- *     summary: Obtener detalle de un usuario por ID (Propio usuario o Administrador)
+ *     summary: Detalle de un usuario (el propio usuario o un Administrador)
  *     tags: [Usuarios]
- *     security:
- *       - bearerAuth: []
+ *     security: [{ bearerAuth: [] }]
  *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
  *     responses:
- *       200:
- *         description: Datos del usuario
- *       401:
- *         description: No autenticado
- *       403:
- *         description: Prohibido consultar el perfil de otro usuario
- *       404:
- *         description: Usuario no encontrado
+ *       200: { description: Datos del usuario }
+ *       401: { description: No autenticado }
+ *       403: { description: Prohibido consultar a otro usuario }
+ *       404: { description: Usuario no encontrado }
  */
-router.get('/:id', verificarToken, verificarPropietarioOAdmin, async (req, res) => {
-  try {
-    const result = await pool.query(
-      `SELECT u.id, u.nombre, u.email, u.activo, u.creado_en, u.rol_id, r.nombre AS rol
-       FROM usuarios u
-       JOIN roles r ON u.rol_id = r.id
-       WHERE u.id = $1`,
-      [req.params.id]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' });
-    }
-
-    res.status(200).json(result.rows[0]);
-  } catch (error) {
-    console.error('Error al obtener usuario:', error);
-    res.status(500).json({ error: 'Error interno al consultar el usuario.' });
-  }
+router.get('/:id', validarIdParam, verificarToken, verificarPropietarioOAdmin, async (req, res) => {
+  const usuario = await repo.buscarPorId(Number(req.params.id));
+  if (!usuario) return res.status(404).json({ error: 'Usuario no encontrado.' });
+  res.status(200).json(usuario);
 });
 
 /**
  * @swagger
- * /api/usuarios:
+ * /api/v1/usuarios:
  *   post:
- *     summary: Crear un nuevo usuario con rol específico (Solo Administrador)
+ *     summary: Crear un usuario con rol específico (solo Administrador). Un Administrador exige correo @maestros.cl.
  *     tags: [Usuarios]
- *     security:
- *       - bearerAuth: []
+ *     security: [{ bearerAuth: [] }]
  *     requestBody:
  *       required: true
  *       content:
@@ -98,78 +61,46 @@ router.get('/:id', verificarToken, verificarPropietarioOAdmin, async (req, res) 
  *             type: object
  *             required: [nombre, email, password, rol_id]
  *             properties:
- *               nombre:
- *                 type: string
- *                 example: Carlos Vendedor
- *               email:
- *                 type: string
- *                 example: carlos@maestros.cl
- *               password:
- *                 type: string
- *                 example: Vendedor123
- *               rol_id:
- *                 type: integer
- *                 example: 2
+ *               nombre: { type: string, example: Carlos Vendedor }
+ *               email: { type: string, example: carlos@maestros.cl }
+ *               telefono: { type: string, example: "912345678" }
+ *               password: { type: string, example: Vendedor123 }
+ *               rol_id: { type: integer, example: 2, description: "1 Admin, 2 Vendedor, 3 Contratista, 4 Cliente" }
  *     responses:
- *       201:
- *         description: Usuario creado exitosamente
- *       400:
- *         description: Datos inválidos o rol_id fuera de rango
- *       403:
- *         description: Requiere rol Administrador
- *       409:
- *         description: El correo ya está registrado
+ *       201: { description: Usuario creado }
+ *       400: { description: Datos inválidos, rol fuera de rango o admin sin correo @maestros.cl }
+ *       401: { description: No autenticado }
+ *       403: { description: Requiere rol Administrador }
+ *       409: { description: El correo ya está registrado }
  */
-router.post('/', verificarToken, requiereRol('Administrador'), validarRegistro, async (req, res) => {
-  const { nombre, email, password, rol_id } = req.body;
-  const rolAsignado = rol_id ? Number(rol_id) : 4;
+router.post('/', verificarToken, requiereAdmin, validarRegistro, async (req, res) => {
+  const { nombre, email, telefono, password } = req.body;
+  const rolId = req.body.rol_id === undefined ? ROL.CLIENTE : Number(req.body.rol_id);
 
-  if (![1, 2, 3, 4].includes(rolAsignado)) {
-    return res.status(400).json({
-      error: 'El rol_id debe ser 1 (Administrador), 2 (Vendedor), 3 (Contratista) o 4 (Cliente registrado).',
-    });
+  if (!ROLES_VALIDOS.includes(rolId)) return res.status(400).json({ error: MENSAJE_ROLES });
+
+  const errorCorreo = errorCorreoParaRol(email, rolId);
+  if (errorCorreo) return res.status(400).json({ error: errorCorreo });
+
+  if (await repo.buscarPorEmail(email)) {
+    return res.status(409).json({ error: 'El correo electrónico ya está registrado.' });
   }
 
-  try {
-    const existe = await pool.query('SELECT id FROM usuarios WHERE email = $1', [email.toLowerCase()]);
-    if (existe.rows.length > 0) {
-      return res.status(409).json({ error: 'El correo electrónico ya está registrado.' });
-    }
-
-    const passwordHash = await bcrypt.hash(password, 10);
-    const result = await pool.query(
-      `INSERT INTO usuarios (nombre, email, password_hash, rol_id, activo)
-       VALUES ($1, $2, $3, $4, true)
-       RETURNING id, nombre, email, rol_id, activo, creado_en`,
-      [nombre.trim(), email.toLowerCase(), passwordHash, rolAsignado]
-    );
-
-    const rolNombre = await pool.query('SELECT nombre FROM roles WHERE id = $1', [rolAsignado]);
-
-    res.status(201).json({
-      mensaje: 'Usuario creado exitosamente por el Administrador',
-      usuario: { ...result.rows[0], rol: rolNombre.rows[0].nombre },
-    });
-  } catch (error) {
-    console.error('Error al crear usuario:', error);
-    res.status(500).json({ error: 'Error interno al crear el usuario.' });
-  }
+  const usuario = await repo.crear({
+    nombre, email, telefono, rolId, hash: await bcrypt.hash(password, 10),
+  });
+  res.status(201).json({ mensaje: 'Usuario creado exitosamente por el Administrador', usuario });
 });
 
 /**
  * @swagger
- * /api/usuarios/{id}:
+ * /api/v1/usuarios/{id}:
  *   put:
- *     summary: Actualizar datos de un usuario (Bloquea cambio de rol si no es Administrador)
+ *     summary: Actualizar un usuario. El rol y el estado solo los cambia un Administrador.
  *     tags: [Usuarios]
- *     security:
- *       - bearerAuth: []
+ *     security: [{ bearerAuth: [] }]
  *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
  *     requestBody:
  *       required: true
  *       content:
@@ -177,88 +108,70 @@ router.post('/', verificarToken, requiereRol('Administrador'), validarRegistro, 
  *           schema:
  *             type: object
  *             properties:
- *               nombre:
- *                 type: string
- *               email:
- *                 type: string
- *               password:
- *                 type: string
- *               rol_id:
- *                 type: integer
- *               activo:
- *                 type: boolean
+ *               nombre: { type: string }
+ *               email: { type: string }
+ *               telefono: { type: string, nullable: true }
+ *               password: { type: string }
+ *               rol_id: { type: integer }
+ *               activo: { type: boolean }
  *     responses:
- *       200:
- *         description: Usuario actualizado correctamente
- *       400:
- *         description: Datos inválidos
- *       403:
- *         description: Sin permisos para editar este usuario o cambiar su rol
- *       404:
- *         description: Usuario no encontrado
+ *       200: { description: Usuario actualizado }
+ *       400: { description: Datos inválidos }
+ *       403: { description: Sin permisos para editar a este usuario o cambiar rol/estado }
+ *       404: { description: Usuario no encontrado }
+ *       409: { description: Correo en uso }
  */
-router.put('/:id', verificarToken, verificarPropietarioOAdmin, validarActualizacionUsuario, async (req, res) => {
-  const { nombre, email, password, rol_id, activo } = req.body;
-  const idUsuario = req.params.id;
+router.put('/:id', validarIdParam, verificarToken, verificarPropietarioOAdmin, validarActualizacionUsuario, async (req, res) => {
+  const id = Number(req.params.id);
+  const { nombre, email, telefono, password, rol_id, activo } = req.body;
+  const solicitanteEsAdmin = req.user.rol_id === ROL.ADMIN;
 
-  if (rol_id !== undefined && req.user.rol !== 'Administrador') {
+  if (!solicitanteEsAdmin && (rol_id !== undefined || activo !== undefined)) {
     return res.status(403).json({
-      error: 'Acceso prohibido. Solo un Administrador puede modificar el rol de un usuario.',
+      error: 'Acceso prohibido. Solo un Administrador puede modificar el rol o el estado de un usuario.',
     });
   }
 
-  if (rol_id !== undefined && ![1, 2, 3, 4].includes(Number(rol_id))) {
-    return res.status(400).json({ error: 'El rol_id debe ser 1, 2, 3 o 4.' });
+  const actual = await repo.buscarPorId(id);
+  if (!actual) return res.status(404).json({ error: 'Usuario no encontrado.' });
+
+  const rolId = rol_id !== undefined ? Number(rol_id) : actual.rol_id;
+  if (!ROLES_VALIDOS.includes(rolId)) return res.status(400).json({ error: MENSAJE_ROLES });
+
+  const nuevoEmail = email ?? actual.email;
+  const errorCorreo = errorCorreoParaRol(nuevoEmail, rolId);
+  if (errorCorreo) return res.status(400).json({ error: errorCorreo });
+
+  if (!solicitanteEsAdmin && nuevoEmail !== actual.email && esCorreoMaestros(nuevoEmail)) {
+    return res.status(400).json({ error: `Los correos ${DOMINIO_ADMIN} los asigna un administrador.` });
   }
 
-  try {
-    const actual = await pool.query('SELECT * FROM usuarios WHERE id = $1', [idUsuario]);
-    if (actual.rows.length === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' });
-    }
-
-    const userActual = actual.rows[0];
-    const nuevoNombre = nombre ? nombre.trim() : userActual.nombre;
-    const nuevoEmail = email ? email.toLowerCase() : userActual.email;
-    const nuevoHash = password ? await bcrypt.hash(password, 10) : userActual.password_hash;
-    const nuevoRolId = req.user.rol === 'Administrador' && rol_id !== undefined ? Number(rol_id) : userActual.rol_id;
-    const nuevoActivo = req.user.rol === 'Administrador' && activo !== undefined ? Boolean(activo) : userActual.activo;
-
-    const result = await pool.query(
-      `UPDATE usuarios
-       SET nombre = $1, email = $2, password_hash = $3, rol_id = $4, activo = $5
-       WHERE id = $6
-       RETURNING id, nombre, email, rol_id, activo`,
-      [nuevoNombre, nuevoEmail, nuevoHash, nuevoRolId, nuevoActivo, idUsuario]
-    );
-
-    res.status(200).json({
-      mensaje: 'Usuario actualizado correctamente',
-      usuario: result.rows[0],
-    });
-  } catch (error) {
-    if (error.code === '23505') {
-      return res.status(409).json({ error: 'El correo electrónico ya está en uso.' });
-    }
-    console.error('Error al actualizar usuario:', error);
-    res.status(500).json({ error: 'Error interno al actualizar usuario.' });
+  const nuevoActivo = activo !== undefined ? Boolean(activo) : actual.activo;
+  if (id === req.user.id && solicitanteEsAdmin && (rolId !== ROL.ADMIN || !nuevoActivo)) {
+    return res.status(400).json({ error: 'No puedes quitarte tu propio rol de administrador ni desactivarte.' });
   }
+
+  const usuario = await repo.actualizar(id, {
+    nombre: nombre ?? actual.nombre,
+    email: nuevoEmail,
+    telefono: telefono !== undefined ? telefono : actual.telefono,
+    hash: password ? await bcrypt.hash(password, 10) : null,
+    rolId,
+    activo: nuevoActivo,
+  });
+
+  res.status(200).json({ mensaje: 'Usuario actualizado correctamente', usuario });
 });
 
 /**
  * @swagger
- * /api/usuarios/{id}/rol:
+ * /api/v1/usuarios/{id}/rol:
  *   patch:
- *     summary: Cambiar el rol de un usuario (Solo Administrador)
+ *     summary: Cambiar el rol de un usuario (solo Administrador). Un Administrador exige correo @maestros.cl.
  *     tags: [Usuarios]
- *     security:
- *       - bearerAuth: []
+ *     security: [{ bearerAuth: [] }]
  *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
  *     requestBody:
  *       required: true
  *       content:
@@ -267,75 +180,58 @@ router.put('/:id', verificarToken, verificarPropietarioOAdmin, validarActualizac
  *             type: object
  *             required: [rol_id]
  *             properties:
- *               rol_id:
- *                 type: integer
- *                 example: 3
+ *               rol_id: { type: integer, example: 3 }
  *     responses:
- *       200:
- *         description: Rol actualizado
- *       400:
- *         description: rol_id inválido
- *       403:
- *         description: Requiere rol Administrador
- *       404:
- *         description: Usuario no encontrado
+ *       200: { description: Rol actualizado }
+ *       400: { description: rol_id inválido o correo no permitido para ese rol }
+ *       403: { description: Requiere rol Administrador }
+ *       404: { description: Usuario no encontrado }
  */
-router.patch('/:id/rol', verificarToken, requiereRol('Administrador'), async (req, res) => {
-  const { rol_id } = req.body;
-  if (![1, 2, 3, 4].includes(Number(rol_id))) {
-    return res.status(400).json({
-      error: 'El rol_id debe ser 1 (Administrador), 2 (Vendedor), 3 (Contratista) o 4 (Cliente registrado).',
-    });
+router.patch('/:id/rol', validarIdParam, verificarToken, requiereAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const rolId = Number(req.body?.rol_id);
+  if (!ROLES_VALIDOS.includes(rolId)) return res.status(400).json({ error: MENSAJE_ROLES });
+
+  const actual = await repo.buscarPorId(id);
+  if (!actual) return res.status(404).json({ error: 'Usuario no encontrado.' });
+
+  const errorCorreo = errorCorreoParaRol(actual.email, rolId);
+  if (errorCorreo) return res.status(400).json({ error: errorCorreo });
+
+  if (id === req.user.id && rolId !== ROL.ADMIN) {
+    return res.status(400).json({ error: 'No puedes quitarte tu propio rol de administrador.' });
   }
 
-  try {
-    const result = await pool.query(
-      'UPDATE usuarios SET rol_id = $1 WHERE id = $2 RETURNING id, nombre, email, rol_id',
-      [Number(rol_id), req.params.id]
-    );
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' });
-    }
-    res.status(200).json({ mensaje: 'Rol actualizado correctamente', usuario: result.rows[0] });
-  } catch (error) {
-    console.error('Error al cambiar rol:', error);
-    res.status(500).json({ error: 'Error interno al cambiar el rol.' });
-  }
+  const usuario = await repo.actualizar(id, {
+    nombre: actual.nombre, email: actual.email, telefono: actual.telefono,
+    hash: null, rolId, activo: actual.activo,
+  });
+  res.status(200).json({ mensaje: 'Rol actualizado correctamente', usuario });
 });
 
 /**
  * @swagger
- * /api/usuarios/{id}:
+ * /api/v1/usuarios/{id}:
  *   delete:
- *     summary: Eliminar un usuario (Solo Administrador)
+ *     summary: Eliminar un usuario (solo Administrador; no puede eliminarse a sí mismo)
  *     tags: [Usuarios]
- *     security:
- *       - bearerAuth: []
+ *     security: [{ bearerAuth: [] }]
  *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
+ *       - { in: path, name: id, required: true, schema: { type: integer } }
  *     responses:
- *       200:
- *         description: Usuario eliminado correctamente
- *       403:
- *         description: Requiere rol Administrador
- *       404:
- *         description: Usuario no encontrado
+ *       200: { description: Usuario eliminado }
+ *       400: { description: No puedes eliminarte a ti mismo }
+ *       403: { description: Requiere rol Administrador }
+ *       404: { description: Usuario no encontrado }
  */
-router.delete('/:id', verificarToken, requiereRol('Administrador'), async (req, res) => {
-  try {
-    const result = await pool.query('DELETE FROM usuarios WHERE id = $1 RETURNING id, email', [req.params.id]);
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' });
-    }
-    res.status(200).json({ mensaje: 'Usuario eliminado correctamente', usuario: result.rows[0] });
-  } catch (error) {
-    console.error('Error al eliminar usuario:', error);
-    res.status(500).json({ error: 'Error interno al eliminar usuario.' });
+router.delete('/:id', validarIdParam, verificarToken, requiereAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.user.id) {
+    return res.status(400).json({ error: 'No puedes eliminar tu propia cuenta.' });
   }
+  const eliminado = await repo.eliminar(id);
+  if (!eliminado) return res.status(404).json({ error: 'Usuario no encontrado.' });
+  res.status(200).json({ mensaje: 'Usuario eliminado correctamente', usuario: eliminado });
 });
 
 export default router;

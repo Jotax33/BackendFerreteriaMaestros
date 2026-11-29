@@ -1,17 +1,30 @@
 import express from 'express';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import pool from '../config/db.js';
-import { validarRegistro } from '../midlewares/validad.js';
+import rateLimit from 'express-rate-limit';
+import * as repo from '../repositories/usuariosRepository.js';
+import { firmarToken, EXPIRA_SEGUNDOS } from '../config/jwt.js';
+import { verificarToken } from '../midlewares/auth.js';
+import { validarRegistro, bloquearCorreoMaestros } from '../midlewares/validad.js';
+import { ROL } from '../utils/roles.js';
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'clave_secreta_ferreteria_2026';
+
+const limitarIntentos = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Intenta de nuevo en unos minutos.' },
+});
+
+// Hash falso para que el tiempo de respuesta no revele si el correo existe.
+const HASH_FALSO = bcrypt.hashSync('no-existe', 10);
 
 /**
  * @swagger
- * /api/auth/register:
+ * /api/v1/auth/register:
  *   post:
- *     summary: Registrar un nuevo usuario (asigna rol Cliente registrado por defecto)
+ *     summary: Registrar un cliente (rol Cliente registrado). Los correos @maestros.cl no se pueden auto-registrar.
  *     tags: [Autenticación]
  *     requestBody:
  *       required: true
@@ -21,54 +34,34 @@ const JWT_SECRET = process.env.JWT_SECRET || 'clave_secreta_ferreteria_2026';
  *             type: object
  *             required: [nombre, email, password]
  *             properties:
- *               nombre:
- *                 type: string
- *                 example: Juan Pérez
- *               email:
- *                 type: string
- *                 example: juan@correo.cl
- *               password:
- *                 type: string
- *                 example: clave123
+ *               nombre: { type: string, example: Juan Pérez }
+ *               email: { type: string, example: juan@gmail.com }
+ *               telefono: { type: string, example: "912345678" }
+ *               password: { type: string, example: clave123 }
  *     responses:
- *       201:
- *         description: Usuario registrado exitosamente
- *       400:
- *         description: Datos de entrada inválidos
- *       409:
- *         description: El correo ya está registrado
+ *       201: { description: Usuario registrado }
+ *       400: { description: Datos inválidos }
+ *       409: { description: El correo ya está registrado }
  */
-router.post('/register', validarRegistro, async (req, res) => {
-  const { nombre, email, password } = req.body;
-  const ROL_CLIENTE_REGISTRADO = 4;
+router.post('/register', limitarIntentos, validarRegistro, bloquearCorreoMaestros, async (req, res) => {
+  const { nombre, email, telefono, password } = req.body;
 
-  try {
-    const existe = await pool.query('SELECT id FROM usuarios WHERE email = $1', [email.toLowerCase()]);
-    if (existe.rows.length > 0) {
-      return res.status(409).json({ error: 'El correo electrónico ya está registrado.' });
-    }
-
-    const passwordHash = await bcrypt.hash(password, 10);
-    const result = await pool.query(
-      `INSERT INTO usuarios (nombre, email, password_hash, rol_id, activo)
-       VALUES ($1, $2, $3, $4, true)
-       RETURNING id, nombre, email, rol_id, activo, creado_en`,
-      [nombre.trim(), email.toLowerCase(), passwordHash, ROL_CLIENTE_REGISTRADO]
-    );
-
-    res.status(201).json({
-      mensaje: 'Usuario registrado correctamente',
-      usuario: { ...result.rows[0], rol: 'Cliente registrado' },
-    });
-  } catch (error) {
-    console.error('Error en registro:', error);
-    res.status(500).json({ error: 'Error interno del servidor.' });
+  if (await repo.buscarPorEmail(email)) {
+    return res.status(409).json({ error: 'El correo electrónico ya está registrado.' });
   }
+
+  const usuario = await repo.crear({
+    nombre, email, telefono,
+    hash: await bcrypt.hash(password, 10),
+    rolId: ROL.CLIENTE,
+  });
+
+  res.status(201).json({ mensaje: 'Usuario registrado correctamente', usuario });
 });
 
 /**
  * @swagger
- * /api/auth/login:
+ * /api/v1/auth/login:
  *   post:
  *     summary: Iniciar sesión y obtener token JWT
  *     tags: [Autenticación]
@@ -80,75 +73,59 @@ router.post('/register', validarRegistro, async (req, res) => {
  *             type: object
  *             required: [email, password]
  *             properties:
- *               email:
- *                 type: string
- *                 example: admin@maestros.cl
- *               password:
- *                 type: string
- *                 example: Admin1234!
+ *               email: { type: string, example: admin@maestros.cl }
+ *               password: { type: string, example: Admin1234! }
  *     responses:
  *       200:
- *         description: Inicio de sesión exitoso con token JWT
- *       400:
- *         description: Faltan credenciales
- *       401:
- *         description: Credenciales inválidas o usuario inactivo
+ *         description: "{ accessToken, tokenType: Bearer, expiresIn, usuario }"
+ *       400: { description: Faltan credenciales }
+ *       401: { description: Credenciales inválidas o cuenta desactivada }
  */
-router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
+router.post('/login', limitarIntentos, async (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const password = req.body?.password;
 
-  if (!email || !password) {
+  if (!email || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Debe ingresar correo y contraseña.' });
   }
 
-  try {
-    const query = `
-      SELECT u.id, u.nombre, u.email, u.password_hash, u.activo, u.rol_id, r.nombre AS rol
-      FROM usuarios u
-      JOIN roles r ON u.rol_id = r.id
-      WHERE u.email = $1
-    `;
-    const result = await pool.query(query, [email.toLowerCase()]);
+  const u = await repo.buscarConHash(email);
+  const passwordValida = await bcrypt.compare(password, u ? u.password_hash : HASH_FALSO);
 
-    if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Credenciales inválidas.' });
-    }
-
-    const usuario = result.rows[0];
-
-    if (!usuario.activo) {
-      return res.status(401).json({ error: 'La cuenta se encuentra desactivada.' });
-    }
-
-    const passwordValida = await bcrypt.compare(password, usuario.password_hash);
-    if (!passwordValida) {
-      return res.status(401).json({ error: 'Credenciales inválidas.' });
-    }
-
-    const payload = {
-      id: usuario.id,
-      email: usuario.email,
-      rol: usuario.rol,
-      rol_id: usuario.rol_id,
-    };
-
-    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '4h' });
-
-    res.status(200).json({
-      mensaje: 'Inicio de sesión exitoso',
-      token,
-      usuario: {
-        id: usuario.id,
-        nombre: usuario.nombre,
-        email: usuario.email,
-        rol: usuario.rol,
-        rol_id: usuario.rol_id,
-      },
-    });
-  } catch (error) {
-    console.error('Error en login:', error);
-    res.status(500).json({ error: 'Error interno del servidor.' });
+  if (!u || !passwordValida) {
+    return res.status(401).json({ error: 'Credenciales inválidas.' });
   }
+  if (!u.activo) {
+    return res.status(401).json({ error: 'La cuenta se encuentra desactivada.' });
+  }
+
+  const accessToken = firmarToken(u);
+  const { password_hash, ...usuario } = u;
+
+  res.status(200).json({
+    mensaje: 'Inicio de sesión exitoso',
+    accessToken,
+    token: accessToken, // alias por compatibilidad
+    tokenType: 'Bearer',
+    expiresIn: EXPIRA_SEGUNDOS,
+    usuario,
+  });
+});
+
+/**
+ * @swagger
+ * /api/v1/auth/me:
+ *   get:
+ *     summary: Perfil del usuario autenticado (lo usa el frontend al cargar la página)
+ *     tags: [Autenticación]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200: { description: "{ id, nombre, email, telefono, rol, rol_id, activo, creado_en }" }
+ *       401: { description: Token ausente, inválido o cuenta no disponible }
+ */
+router.get('/me', verificarToken, (req, res) => {
+  res.status(200).json(req.user);
 });
 
 export default router;

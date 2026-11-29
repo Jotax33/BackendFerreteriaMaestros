@@ -5,12 +5,19 @@ import pool from './config/db.js';
 import { manejarErrores } from './midlewares/errores.js';
 import authRoutes from './routes/authRoutes.js';
 import usuariosRoutes from './routes/usuariosRoutes.js';
+import productosRoutes from './routes/productosRoutes.js';
 import setupSwagger from './docs/swagger.js';
 
 const app = express();
 
+// FRONTEND_URL puede tener varios orígenes separados por coma.
+// Ej.: FRONTEND_URL=http://184.192.111.249,http://localhost:5173
+// Si no se define, se acepta cualquier origen (útil solo en desarrollo).
+const origenes = (process.env.FRONTEND_URL || '')
+  .split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors());
+app.use(cors({ origin: origenes.length ? origenes : true }));
 app.use(express.json());
 
 app.get('/health', async (req, res) => {
@@ -20,9 +27,14 @@ app.get('/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/usuarios', usuariosRoutes);
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/usuarios', usuariosRoutes);
+app.use('/api/v1/productos', productosRoutes);
+app.use('/api/productos', productosRoutes);
 
 setupSwagger(app);
 
+app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada.' }));
 app.use(manejarErrores);
 
 export default app;
