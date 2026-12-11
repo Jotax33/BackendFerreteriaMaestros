@@ -10,6 +10,7 @@ import setupSwagger from './docs/swagger.js';
 import carritoRoutes from './routes/carritoRoutes.js';
 import comprasRoutes from './routes/comprasRoutes.js';
 import vistosRoutes from './routes/vistosRoutes.js';
+import reportesRoutes from './routes/reportesRoutes.js';
 
 const app = express();
 
@@ -40,7 +41,8 @@ app.use('/api/v1/compras', comprasRoutes);
 app.use('/api/compras', comprasRoutes);
 app.use('/api/v1/vistos', vistosRoutes);
 app.use('/api/vistos', vistosRoutes);
-app.use('/api/productos', productosRoutes);
+app.use('/api/v1/reportes', reportesRoutes);
+app.use('/api/reportes', reportesRoutes);
 
 setupSwagger(app);
 
