@@ -7,6 +7,9 @@ import authRoutes from './routes/authRoutes.js';
 import usuariosRoutes from './routes/usuariosRoutes.js';
 import productosRoutes from './routes/productosRoutes.js';
 import setupSwagger from './docs/swagger.js';
+import carritoRoutes from './routes/carritoRoutes.js';
+import comprasRoutes from './routes/comprasRoutes.js';
+import vistosRoutes from './routes/vistosRoutes.js';
 
 const app = express();
 
@@ -30,6 +33,13 @@ app.use('/api/usuarios', usuariosRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/usuarios', usuariosRoutes);
 app.use('/api/v1/productos', productosRoutes);
+app.use('/api/productos', productosRoutes);
+app.use('/api/v1/carrito', carritoRoutes);
+app.use('/api/carrito', carritoRoutes);
+app.use('/api/v1/compras', comprasRoutes);
+app.use('/api/compras', comprasRoutes);
+app.use('/api/v1/vistos', vistosRoutes);
+app.use('/api/vistos', vistosRoutes);
 app.use('/api/productos', productosRoutes);
 
 setupSwagger(app);
