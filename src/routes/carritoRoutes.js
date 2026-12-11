@@ -116,6 +116,40 @@ router.patch('/items/:codigo', async (req, res) => {
 
 /**
  * @swagger
+ * /api/v1/carrito/items/{codigo}/envio:
+ *   patch:
+ *     summary: Cambiar el método de envío de un producto del carrito
+ *     tags: [Carrito]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: codigo, required: true, schema: { type: string }, example: HM-001 }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [metodo_envio]
+ *             properties:
+ *               metodo_envio: { type: string, enum: [retiro, despacho] }
+ *     responses:
+ *       200: { description: Carrito actualizado }
+ *       400: { description: Método de envío inválido }
+ *       404: { description: El producto no está en el carrito }
+ */
+router.patch('/items/:codigo/envio', async (req, res) => {
+  const envio = req.body?.metodo_envio;
+  if (!METODOS_ENVIO.includes(envio)) {
+    return res.status(400).json({ error: 'El método de envío debe ser "retiro" o "despacho".' });
+  }
+  if (!(await carrito.fijarEnvio(req.user.id, req.params.codigo, envio))) {
+    return res.status(404).json({ error: 'El producto no está en el carrito.' });
+  }
+  res.status(200).json(await carrito.listar(req.user.id));
+});
+
+/**
+ * @swagger
  * /api/v1/carrito/items/{codigo}:
  *   delete:
  *     summary: Quitar un producto del carrito

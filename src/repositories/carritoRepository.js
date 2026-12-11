@@ -53,3 +53,10 @@ export async function quitar(idUsuario, codigo) {
 export async function vaciar(idUsuario) {
   await pool.query('DELETE FROM carrito_item WHERE id_usuario = $1', [idUsuario]);
 }
+export async function fijarEnvio(idUsuario, codigo, envio) {
+  const { rowCount } = await pool.query(
+    'UPDATE carrito_item SET metodo_envio = $3 WHERE id_usuario = $1 AND codigo = $2',
+    [idUsuario, codigo, envio]
+  );
+  return rowCount > 0;
+}
