@@ -11,11 +11,12 @@ import carritoRoutes from './routes/carritoRoutes.js';
 import comprasRoutes from './routes/comprasRoutes.js';
 import vistosRoutes from './routes/vistosRoutes.js';
 import reportesRoutes from './routes/reportesRoutes.js';
+import contactoRoutes from './routes/contactoRoutes.js';
 
 const app = express();
 
 // FRONTEND_URL puede tener varios orígenes separados por coma.
-// Ej.: FRONTEND_URL=http://184.192.111.249,http://localhost:5173
+// Ej.: FRONTEND_URL=http://98.89.249.208,http://localhost:5173
 // Si no se define, se acepta cualquier origen (útil solo en desarrollo).
 const origenes = (process.env.FRONTEND_URL || '')
   .split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
@@ -43,6 +44,8 @@ app.use('/api/v1/vistos', vistosRoutes);
 app.use('/api/vistos', vistosRoutes);
 app.use('/api/v1/reportes', reportesRoutes);
 app.use('/api/reportes', reportesRoutes);
+app.use('/api/v1/contacto', contactoRoutes);
+app.use('/api/contacto', contactoRoutes);
 
 setupSwagger(app);
 
