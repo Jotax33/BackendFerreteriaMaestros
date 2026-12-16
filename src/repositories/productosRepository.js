@@ -10,11 +10,16 @@ export async function buscarPorCodigo(codigo) {
   return rows[0];
 }
 
+export async function categoriaExiste(nombre) {
+  const { rows } = await pool.query('SELECT 1 FROM categorias WHERE nombre = $1', [nombre]);
+  return rows.length > 0;
+}
+
 export async function crear(p) {
   const { rows } = await pool.query(
     `INSERT INTO productos
-      (codigo, nombre, categoria, subcategoria, marca, unidad, precio_compra, precio_venta, stock, stock_minimo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      (codigo, nombre, categoria, subcategoria, marca, unidad, precio_compra, precio_venta, stock, stock_minimo, destacado)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING *`,
     [
       p.codigo,
@@ -27,6 +32,7 @@ export async function crear(p) {
       Number(p.precio_venta),
       Number(p.stock ?? 0),
       Number(p.stock_minimo ?? 0),
+      Boolean(p.destacado),
     ]
   );
   return rows[0];
@@ -43,8 +49,9 @@ export async function actualizar(codigo, p) {
          precio_compra = $6,
          precio_venta = $7,
          stock = $8,
-         stock_minimo = $9
-     WHERE codigo = $10
+         stock_minimo = $9,
+         destacado = $10
+     WHERE codigo = $11
      RETURNING *`,
     [
       p.nombre,
@@ -56,6 +63,7 @@ export async function actualizar(codigo, p) {
       Number(p.precio_venta),
       Number(p.stock),
       Number(p.stock_minimo),
+      Boolean(p.destacado),
       codigo,
     ]
   );

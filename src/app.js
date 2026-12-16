@@ -12,6 +12,8 @@ import comprasRoutes from './routes/comprasRoutes.js';
 import vistosRoutes from './routes/vistosRoutes.js';
 import reportesRoutes from './routes/reportesRoutes.js';
 import contactoRoutes from './routes/contactoRoutes.js';
+import cuentaCorrienteRoutes from './routes/cuentaCorrienteRoutes.js';
+import categoriasRoutes from './routes/categoriasRoutes.js';
 
 const app = express();
 
@@ -46,6 +48,10 @@ app.use('/api/v1/reportes', reportesRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/v1/contacto', contactoRoutes);
 app.use('/api/contacto', contactoRoutes);
+app.use('/api/v1/cuenta-corriente', cuentaCorrienteRoutes);
+app.use('/api/cuenta-corriente', cuentaCorrienteRoutes);
+app.use('/api/v1/categorias', categoriasRoutes);
+app.use('/api/categorias', categoriasRoutes);
 
 setupSwagger(app);
 
