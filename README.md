@@ -4,13 +4,28 @@
 
 | Campo | Detalle |
 | --- | --- |
-| **Proyecto** | Backend del proyecto semestral, Evaluación Parcial 3 (avance) |
+| **Proyecto** | Backend del proyecto semestral - Evaluación Final Transversal (EFT) |
 | **Asignatura / Sección** | Desarrollo Fullstack II · Sección 005D |
 | **Caso** | Ferretería Los Maestros: venta de productos de construcción y ferretería |
 | **Integrantes** | Juan Jara · Matías Pizarro · Isahac Zapata |
 | **Repositorio Frontend (React)** | https://github.com/21Century03/Ferreteria_React.git |
 
-**Problema que resuelve.** El frontend de la Parcial 2 almacena el catálogo en `productos.js` y persiste los cambios en `localStorage`. Esto provoca que cada navegador mantenga una copia aislada, los datos se pierdan al limpiar el almacenamiento y no exista control de integridad. Este backend migra los datos a una base PostgreSQL real en Amazon RDS.
+### Funcionalidades del backend
+
+| Módulo | Alcance | Estado |
+| --- | --- | --- |
+| Autenticación | Registro, inicio de sesión y JWT | Implementado |
+| Usuarios y roles | CRUD, perfiles, roles y desactivación | Implementado |
+| Productos | CRUD, stock, precios y destacados | Implementado |
+| Categorías | Creación, consulta, modificación y eliminación | Implementado |
+| Carrito | Persistencia de productos y cantidades por usuario | Implementado |
+| Compras | Registro de compras, comprobantes y validación de stock | Implementado |
+| Pedidos | Consulta y actualización de estados | Implementado |
+| Cuenta corriente | Límites de crédito, validación y registro de pagos | Implementado |
+| Despacho | Validación de dirección y comunas con cobertura | Implementado |
+| Reportes | Ventas, compras por cliente, productos más vendidos y stock crítico | Implementado |
+| Contacto | Recepción y almacenamiento de mensajes | Implementado |
+| Pruebas | Pruebas automatizadas de integración con cobertura | Implementado |
 
 **Funcionalidades del backend:**
 
@@ -22,316 +37,444 @@
 
 ## 2. Decisiones técnicas
 
-| Componente | Elección | Justificación |
+| Componente | Tecnología | Función |
 | --- | --- | --- |
-| Lenguaje / Framework | **Node.js + Express 5** (módulos ES) | Unifica el lenguaje con el frontend para facilitar la lectura de código en todo el equipo. Express 5 propaga automáticamente al manejador de errores los fallos en funciones `async`. |
-| Ejecución | **EC2 Ubuntu** | Elegido frente a Lambda para disponer de un servidor siempre activo, control total del entorno, sin arranques en frío ni límites de conexiones por invocación. Se utilizará **pm2** como gestor de procesos. |
-| Motor de base de datos | **PostgreSQL en Amazon RDS** | Base relacional con soporte para PK, FK, UNIQUE, CHECK y transacciones. La instancia `ferreteria-bd` es privada: solo el grupo de seguridad de la EC2 tiene acceso al puerto 5432. |
-| Acceso a datos | `pg` con **Pool** | Reutiliza conexiones abiertas y ejecuta consultas parametrizadas (`$1, $2`) para prevenir inyección SQL. |
-| Variables de entorno | `dotenv` | Gestión de credenciales y secretos mediante `.env`, excluido del repositorio en `.gitignore`. |
-| Validación | **zod** | Validación estricta de esquemas en el servidor para peticiones de entrada (registro, login). |
-| Contraseñas | **bcrypt** | Hash seguro con costo 12. Ver [Sección 7](#7-seguridad). |
-| Sesión | **jsonwebtoken** (JWT HS256) | Autenticación sin estado. Ver [Sección 7](#7-seguridad). |
-| Seguridad HTTP | `helmet`, `cors`, `express-rate-limit` | Configuración de cabeceras HTTP seguras, restricción de origen CORS (`FRONTEND_URL`) y límite de intentos de inicio de sesión. |
-| Documentación | `swagger-ui-express` + `swagger-jsdoc` | Especificación OpenAPI interactiva en `/api-docs`. |
-| Pruebas | `vitest` + `supertest` | Pruebas de integración sobre los endpoints. |
-| Desarrollo | `nodemon` | Reinicio automático del servidor en entorno local (`npm run dev`). |
+| Backend | Node.js + Express 5 | Desarrollo de la API REST mediante módulos ES |
+| Infraestructura | AWS EC2 Ubuntu | Alojamiento del servidor |
+| Base de datos | PostgreSQL en Amazon RDS | Persistencia e integridad de los datos |
+| Acceso a datos | pg y Pool | Conexiones reutilizables y consultas SQL parametrizadas |
+| Variables de entorno | dotenv | Configuración de credenciales y parámetros |
+| Validaciones | Middlewares personalizados | Validación de datos ingresados y parámetros |
+| Contraseñas | bcrypt | Almacenamiento de contraseñas mediante hash con factor de costo 10 |
+| Autenticación | jsonwebtoken | Generación y verificación de JWT mediante HS256 |
+| Seguridad HTTP | Helmet, CORS y express-rate-limit | Cabeceras HTTP, control de orígenes y límite de peticiones |
+| Documentación | Swagger y OpenAPI | Documentación interactiva de endpoints |
+| Pruebas | Vitest y Supertest | Pruebas automatizadas de integración |
+| Base de datos de pruebas | PGlite | Entorno PostgreSQL embebido y aislado |
+| Cobertura | V8 Coverage | Medición e informes de cobertura |
+| Desarrollo | Nodemon | Reinicio automático durante el desarrollo |
+| Gestión de procesos | PM2 | Configuración para mantener la API en ejecución |
 
 ## 3. Diseño de datos
 
-- **Diagrama entidad-relación (Drive):** https://drive.google.com/drive/folders/14k1awwMiWDrTOaiwSGToN7Wu9MOXmKKS?usp=sharing
-- **Ruta en Drive:** `Mi unidad / Fullstack II / Parcial 3 / Diagramas`
-- **Acceso:** Compartido con permisos de lectura mediante enlace y habilitado para el docente.
-- **Scripts de base de datos:** [`src/bd/schema.sql`](src/bd/schema.sql) (estructura) y [`src/bd/seed.sql`](src/bd/seed.sql) (datos iniciales: HM-001, HE-001, PI-001).
+La aplicación utiliza PostgreSQL como motor de base de datos relacional. El modelo incorpora claves primarias, claves foráneas, restricciones y transacciones para garantizar la consistencia de la información.
 
-El diagrama corresponde a la estructura definida en `src/bd/schema.sql`:
+### Tablas principales
+
+| Tabla | Responsabilidad |
+| --- | --- |
+| `roles` | Almacena los roles del sistema |
+| `usuarios` | Datos personales, autenticación y configuración de crédito |
+| `productos` | Información comercial, precios, inventario y destacados |
+| `categorias` | Administración de categorías de productos |
+| `carrito_item` | Productos agregados al carrito de cada usuario |
+| `compras` | Cabecera de compras, totales, despacho, pago y estado |
+| `detalle_compra` | Productos, cantidades y precios de cada compra |
+| `producto_visto` | Historial de productos consultados por los usuarios |
+| `mensajes_contacto` | Mensajes recibidos desde el formulario de contacto |
+
+### Modelo entidad-relación
 
 ```mermaid
 erDiagram
-    USUARIOS ||--o{ COMPRAS : "realiza (id_usuario)"
-    USUARIOS ||--o{ COMPRAS : "correo"
-    COMPRAS ||--|{ DETALLE_COMPRA : "contiene"
-    PRODUCTOS ||--o{ DETALLE_COMPRA : "aparece_en"
-    USUARIOS ||--o{ PRODUCTO_VISTO : "revisa"
-    PRODUCTOS ||--o{ PRODUCTO_VISTO : "es_visto_en"
+    ROLES ||--o{ USUARIOS : asigna
+    USUARIOS ||--o{ CARRITO_ITEM : contiene
+    PRODUCTOS ||--o{ CARRITO_ITEM : incorpora
+    USUARIOS ||--o{ COMPRAS : realiza
+    COMPRAS ||--|{ DETALLE_COMPRA : contiene
+    PRODUCTOS ||--o{ DETALLE_COMPRA : incluye
+    USUARIOS ||--o{ PRODUCTO_VISTO : consulta
+    PRODUCTOS ||--o{ PRODUCTO_VISTO : registra
 
-    USUARIOS {
-        int id_usuario PK "IDENTITY"
-        varchar correo UK "NOT NULL, minusculas"
-        varchar nombre "NOT NULL"
-        varchar telefono "NULL"
-        varchar contrasenia_hash "NOT NULL"
-        varchar rol "cliente | admin"
-        boolean activo "DEFAULT TRUE"
+    CATEGORIAS {
+        int id PK
+        varchar nombre
     }
-    PRODUCTOS {
-        varchar codigo PK
-        varchar nombre "NOT NULL"
-        varchar categoria "NOT NULL"
-        varchar subcategoria "NULL"
-        varchar marca "NULL"
-        varchar unidad "DEFAULT unidad"
-        numeric precio_compra "CHECK >= 0"
-        numeric precio_venta "CHECK > 0"
-        int stock "CHECK >= 0"
-        int stock_minimo "CHECK >= 0"
-    }
-    COMPRAS {
-        int id_compra PK "IDENTITY"
-        int id_usuario FK "NOT NULL"
-        varchar correo FK "NOT NULL"
-        timestamptz fecha "DEFAULT NOW()"
-        numeric subtotal "CHECK >= 0"
-        numeric envio "CHECK >= 0"
-        numeric total "total = subtotal + envio"
-        varchar metodo_envio "DEFAULT retiro"
-    }
-    DETALLE_COMPRA {
-        int id_compra PK, FK
-        varchar codigo PK, FK
-        int cantidad "CHECK > 0"
-        numeric precio_unitario "CHECK > 0"
-    }
-    PRODUCTO_VISTO {
-        int id_usuario PK, FK
-        varchar codigo PK, FK
-        timestamptz visto_en "DEFAULT NOW()"
+
+    MENSAJES_CONTACTO {
+        int id PK
+        varchar nombre
+        varchar email
+        text mensaje
     }
 ```
 
-**Tablas (5):** `usuarios`, `productos`, `compras`, `detalle_compra` y `producto_visto`.
+Las categorías se relacionan con los productos mediante su nombre almacenado en `productos.categoria`.
 
-**Relaciones:**
+### Roles del sistema
 
-- **usuarios 1–N compras:** Un usuario realiza múltiples compras y cada compra pertenece a un único usuario. Actualmente `compras` referencia a `usuarios` mediante dos claves foráneas: `id_usuario` (`ON DELETE RESTRICT`) y `correo` (`ON UPDATE CASCADE ON DELETE RESTRICT` con índice `idx_compras_correo`). La segunda FK es redundante y está planificada para ser eliminada en la siguiente iteración.
-- **compras 1–N detalle_compra:** Cada compra contiene una o más líneas de detalle.
-- **productos 1–N detalle_compra:** Resuelve la relación N–M entre compras y productos mediante la clave primaria compuesta `(id_compra, codigo)`.
-- **usuarios 1–N producto_visto y productos 1–N producto_visto:** Registra el historial de productos consultados por cada usuario mediante la clave primaria compuesta `(id_usuario, codigo)` y marca de tiempo `visto_en`.
+| ID | Rol |
+| --- | --- |
+| 1 | Administrador |
+| 2 | Vendedor |
+| 3 | Contratista |
+| 4 | Cliente registrado |
 
-**Restricciones relevantes:**
+### Reglas de negocio
 
-| Tabla | Restricción | Motivo |
-| --- | --- | --- |
-| `usuarios` | `id_usuario INT GENERATED ALWAYS AS IDENTITY` | Generación automática del identificador por el motor de base de datos. |
-| `usuarios` | `correo` UNIQUE y `CHECK (correo = LOWER(correo))` | Normaliza los correos en minúsculas y evita registros duplicados. |
-| `usuarios` | `contrasenia_hash` NOT NULL | Almacena exclusivamente el hash bcrypt, nunca texto plano. |
-| `usuarios` | `rol` DEFAULT `'cliente'` y `CHECK (rol IN ('cliente','admin'))` | Restringe los valores válidos de rol y asigna `'cliente'` por defecto. |
-| `usuarios` | `activo BOOLEAN DEFAULT TRUE` | Implementa borrado lógico en lugar de eliminación física. |
-| `productos` | `codigo VARCHAR(30)` PK | Identificador de negocio del catálogo (ej. `HM-001`). |
-| `productos` | `precio_compra CHECK (>= 0)` y `precio_venta CHECK (> 0)` | Previene costos negativos o precios de venta iguales a cero. |
-| `productos` | `stock` y `stock_minimo` `CHECK (>= 0)` | Garantiza a nivel de base de datos que no exista inventario negativo. |
-| `productos` | `unidad` DEFAULT `'unidad'` | Asigna unidad de medida estándar si no se especifica. |
-| `compras` | `subtotal`, `envio`, `total` `CHECK (>= 0)` y `CHECK (total = subtotal + envio)` | Asegura la consistencia aritmética del total de la compra. |
-| `compras` | `fecha TIMESTAMPTZ DEFAULT NOW()` | Asigna la fecha y hora exacta desde el servidor de base de datos. |
-| `compras` | `metodo_envio VARCHAR(30) DEFAULT 'retiro'` | Define la modalidad de entrega asociada a la compra. |
-| `compras` -> `usuarios` | `ON DELETE RESTRICT` | Impide eliminar usuarios con historial de compras asociado. |
-| `detalle_compra` -> `compras` | `ON DELETE CASCADE` | Elimina las líneas de detalle si se elimina la cabecera de compra. |
-| `detalle_compra` -> `productos` | `ON UPDATE CASCADE ON DELETE RESTRICT` | Protege productos vendidos contra eliminación y propaga cambios de código. |
-| `detalle_compra` | `cantidad CHECK (> 0)`, `precio_unitario CHECK (> 0)` | Registra la cantidad exacta y el precio vigente al momento de la transacción. |
-| `producto_visto` -> `usuarios` / `productos` | `ON DELETE CASCADE` | Depura el historial automáticamente si se elimina el usuario o el producto. |
+- El stock disponible no puede ser negativo.
+- Una compra no puede superar el stock disponible.
+- Los correos electrónicos de usuarios deben ser únicos.
+- La cuenta corriente debe estar habilitada para realizar compras a crédito.
+- El total de la compra incluye subtotal, IVA y costo de envío.
+- El despacho requiere una dirección y una comuna habilitada.
+- Las operaciones de compra utilizan transacciones SQL.
+- La cancelación de pedidos contempla la devolución de stock según las condiciones del sistema.
 
-Adicionalmente, [`src/bd/usuario.sql`](src/bd/usuario.sql) crea el usuario de aplicación `ferreteria_app` con privilegios mínimos (`CONNECT`, `USAGE`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`), evitando que la API opere con el superusuario `postgres`.
+### Scripts de base de datos
+
+- `src/bd/crear_roles_usuarios.sql`: estructura de roles y usuarios.
+- `src/bd/migracion_roles_usuarios.sql`: actualización de roles y usuarios.
+- `src/bd/carrito_compras.sql`: estructura del carrito, compras y productos vistos.
+- `src/bd/migracion_eft.sql`: incorporación de pedidos, categorías, cuenta corriente y contacto.
+- `catalogo_productos.sql`: catálogo de productos de la ferretería.
+- `src/bd/crearAdmin.js`: script para la creación del administrador.
+- `src/bd/schema.sql`: esquema inicial correspondiente a una versión anterior del proyecto.
 
 ## 4. Organización del backend
 
+El backend mantiene una arquitectura organizada en rutas, repositorios, middlewares, configuración y utilidades.
+
 ```text
 src/
-  server.js                            Punto de entrada; levanta el servidor en PORT y 0.0.0.0
-  app.js                               Middlewares globales (helmet, cors, json), /health y manejo de errores
-  config/db.js                         Configuración del Pool de PostgreSQL con SSL hacia RDS
-  routes/authRoutes.js                 Rutas /register, /login, /me con validación zod y rate limit
-  services/auhServices.js              Lógica de negocio: registro con hash, login con JWT y perfil
-  repositories/usuariosRepository.js   Consultas SQL parametrizadas para usuarios
-  midlewares/auth.js                   Verificación de JWT (autenticar) y control de roles (requerirRol)
-  midlewares/validad.js                Validación del cuerpo de petición mediante esquemas zod
-  midlewares/errores.js                Manejador centralizado de errores (AppError, HTTP 409, HTTP 500)
-  utils/appError.js                    Clase personalizada de error con código de estado HTTP
-  docs/swagger.js                      Configuración de Swagger (en desarrollo)
-  bd/                                  Scripts SQL (schema.sql, seed.sql, usuario.sql) y crearAdmin.js
+├── bd/                 Scripts SQL, migraciones y creación de administrador
+├── config/
+│   ├── db.js           Conexión a PostgreSQL
+│   └── jwt.js          Generación y validación de JWT
+├── docs/
+│   └── swagger.js      Configuración de Swagger y OpenAPI
+├── midlewares/
+│   ├── auth.js         Autenticación y autorización
+│   ├── errores.js      Manejo centralizado de errores
+│   └── validad.js      Validaciones de peticiones
+├── repositories/       Consultas SQL y transacciones
+├── routes/             Endpoints de la API REST
+├── test/
+│   ├── helpers/        Base de datos aislada y datos de prueba
+│   └── setup.js        Configuración del entorno de pruebas
+├── utils/              Funciones auxiliares y constantes
+├── app.js              Configuración general de Express y rutas
+└── server.js           Inicio del servidor HTTP
+
+vitest.config.js        Configuración de Vitest y cobertura
+ecosystem.config.cjs    Configuración del gestor PM2
 ```
+
+### Responsabilidades de las capas
 
 | Capa | Responsabilidad |
 | --- | --- |
-| Rutas | Definen los endpoints y encadenan middlewares de validación, autenticación y autorización. |
-| Controladores | Gestionan la petición HTTP y la respuesta. Actualmente integrados en las rutas; se extraerán a `controllers/`. |
-| Servicios | Contienen las reglas de negocio (unicidad de correo, cifrado de claves, emisión de tokens). |
-| Repositorios | Ejecutan exclusivamente consultas SQL parametrizadas contra PostgreSQL. |
-| Middlewares | Implementan autenticación JWT, validación de roles, validación de esquemas y captura de errores. |
-
-**Distribución de responsabilidades del equipo:**
-
-| Integrante | Módulo asignado |
-| --- | --- |
-| Juan Jara | Usuarios, autenticación y roles |
-| Isahac Zapata | Catálogo de productos |
-| Matías Pizarro | Compras/pedidos y control de stock |
+| Rutas | Reciben las peticiones HTTP y aplican las reglas correspondientes |
+| Repositorios | Ejecutan consultas parametrizadas y transacciones SQL |
+| Middlewares | Validan datos, tokens, roles y permisos |
+| Configuración | Gestiona las conexiones y configuración de seguridad |
+| Utilidades | Contienen funciones reutilizables y constantes |
+| Pruebas | Verifican el comportamiento de los endpoints y las reglas de negocio |
 
 ## 5. Relación con el frontend
 
-El frontend en React consumirá esta API mediante Axios utilizando la variable de entorno `VITE_API_URL` como URL base y enviando el token en la cabecera `Authorization: Bearer <token>`. La política CORS permite exclusivamente el origen definido en `FRONTEND_URL`.
+El frontend desarrollado en React se comunica con el backend mediante Axios y consume los endpoints versionados de la API REST.
 
-| Vista del frontend | Endpoint asociado | Estado de integración |
+La URL base se configura mediante la variable de entorno `VITE_API_URL`. Las peticiones protegidas incorporan el token JWT mediante la cabecera `Authorization: Bearer`.
+
+| Funcionalidad | Endpoint principal | Integración |
 | --- | --- | --- |
-| Registro | `POST /api/auth/register` | Pendiente |
-| Inicio de sesión | `POST /api/auth/login`, `GET /api/auth/me` | Pendiente |
-| Catálogo | `GET /api/productos` | Pendiente |
-| Carrito / Checkout | `POST /api/compras` | Pendiente |
-| Historial de compras | `GET /api/compras` | Pendiente |
-| Panel de administración | `/api/usuarios`, `/api/productos` | Pendiente |
+| Registro | POST /api/v1/auth/register | Implementada |
+| Inicio de sesión | POST /api/v1/auth/login | Implementada |
+| Perfil | GET /api/v1/auth/me | Implementada |
+| Catálogo | GET /api/v1/productos | Implementada |
+| Categorías | GET /api/v1/categorias | Implementada |
+| Carrito | /api/v1/carrito | Implementada |
+| Compras | POST /api/v1/compras | Implementada |
+| Historial de compras | GET /api/v1/compras | Implementada |
+| Gestión de pedidos | GET /api/v1/compras/gestion | Implementada |
+| Cuenta corriente | /api/v1/cuenta-corriente | Implementada |
+| Reportes | /api/v1/reportes | Implementada |
+| Contacto | POST /api/v1/contacto | Implementada |
+| Productos vistos | /api/v1/vistos | Implementada |
 
-## 6. API y documentación viva
+## 6. API y documentación
 
-**Swagger UI:** Se expondrá en `http://<IP-PUBLICA-EC2>:3000/api-docs`. Actualmente `src/docs/swagger.js` se encuentra en estructura base con documentación `@openapi` de referencia en `authRoutes.js`.
+La API cuenta con documentación interactiva mediante Swagger UI y OpenAPI 3.0.
 
-| Recurso | Método y ruta | Acceso | Códigos HTTP previstos | Estado |
-| --- | --- | --- | --- | --- |
-| Salud | `GET /health` (`SELECT 1`) | Público | 200 | Implementado |
-| Autenticación | `POST /api/auth/register` | Público | 201, 400, 409 | Implementado (pendiente montar en `app.js`) |
-| | `POST /api/auth/login` | Público | 200, 400, 401, 429 | Implementado (pendiente montar en `app.js`) |
-| | `GET /api/auth/me` | Token | 200, 401 | Implementado (pendiente montar en `app.js`) |
-| Usuarios | `GET /api/usuarios` | Admin | 200, 401, 403 | Pendiente |
-| | `PUT/PATCH /api/usuarios/:id` | Propietario o Admin | 200, 400, 403, 404 | Pendiente |
-| | `DELETE /api/usuarios/:id` | Admin | 204, 403, 404 | Pendiente |
-| Productos | `GET/POST/PUT/DELETE /api/productos` | Lectura pública, escritura Admin | 200, 201, 400, 403, 404, 409 | Diseñado |
-| Compras | `POST/GET /api/compras`, `GET /api/compras/:id` | Token | 201, 200, 403, 404, 409 | Diseñado |
+### Swagger UI
+
+Una vez iniciado el backend, la documentación está disponible en:
+
+http://localhost:3000/api-docs
+
+En el entorno desplegado, utilizar la dirección correspondiente al servidor backend.
+
+### Endpoints principales
+
+| Método | Endpoint | Acceso |
+| --- | --- | --- |
+| GET | /health | Público |
+| POST | /api/v1/auth/register | Público |
+| POST | /api/v1/auth/login | Público |
+| GET | /api/v1/auth/me | Autenticado |
+| GET / POST | /api/v1/usuarios | Administrador |
+| GET / PUT | /api/v1/usuarios/:id | Propietario o administrador |
+| PATCH | /api/v1/usuarios/:id/rol | Administrador |
+| DELETE | /api/v1/usuarios/:id | Administrador |
+| GET | /api/v1/productos | Público |
+| GET | /api/v1/productos/:codigo | Público |
+| POST | /api/v1/productos | Administrador |
+| PUT / DELETE | /api/v1/productos/:codigo | Administrador |
+| GET | /api/v1/categorias | Público |
+| POST | /api/v1/categorias | Administrador |
+| PUT / DELETE | /api/v1/categorias/:id | Administrador |
+| GET | /api/v1/carrito | Autenticado |
+| POST | /api/v1/carrito/items | Autenticado |
+| PATCH / DELETE | /api/v1/carrito/items/:codigo | Autenticado |
+| PATCH | /api/v1/carrito/items/:codigo/envio | Autenticado |
+| DELETE | /api/v1/carrito | Autenticado |
+| GET / POST | /api/v1/compras | Autenticado |
+| GET | /api/v1/compras/cobertura | Autenticado |
+| GET | /api/v1/compras/gestion | Administrador o vendedor |
+| GET | /api/v1/compras/:id | Propietario o personal autorizado |
+| GET | /api/v1/compras/usuario/:idUsuario | Administrador |
+| PATCH | /api/v1/compras/:id/estado | Administrador o vendedor |
+| GET | /api/v1/cuenta-corriente/mi | Autenticado |
+| GET | /api/v1/cuenta-corriente | Administrador |
+| PATCH | /api/v1/cuenta-corriente/:id | Administrador |
+| POST | /api/v1/cuenta-corriente/:id/pago | Administrador |
+| GET | /api/v1/reportes/ventas | Administrador |
+| GET | /api/v1/reportes/mas-vendidos | Administrador |
+| GET | /api/v1/reportes/compras-por-cliente | Administrador |
+| GET | /api/v1/reportes/criticos | Administrador |
+| POST | /api/v1/contacto | Público |
+| GET | /api/v1/contacto | Administrador |
+| GET | /api/v1/vistos | Autenticado |
+| POST | /api/v1/vistos/:codigo | Autenticado |
+
+Los endpoints utilizan códigos de respuesta HTTP para informar el resultado de cada operación, incluyendo errores de validación, autenticación, autorización y conflictos de negocio.
 
 ## 7. Seguridad
 
-**Diagrama de secuencia (Drive):** https://drive.google.com/drive/folders/14k1awwMiWDrTOaiwSGToN7Wu9MOXmKKS?usp=sharing
+### Gestión de contraseñas
+
+Las contraseñas se almacenan mediante bcrypt utilizando un factor de costo 10. Los endpoints de consulta de perfiles no incluyen el hash de la contraseña.
+
+### Autenticación JWT
+
+- Algoritmo de firma HS256.
+- Duración del token de 4 horas.
+- Identificador del usuario almacenado en el claim `sub`.
+- Verificación de firma y expiración.
+- Validación de emisor y audiencia cuando están configurados.
+- Consulta del usuario y su rol en la base de datos en cada petición protegida.
+
+### Flujo de autenticación
 
 ```mermaid
 sequenceDiagram
-  participant R as React
-  participant A as API Express
-  participant DB as PostgreSQL (RDS)
-  R->>A: POST /api/auth/login {correo, password}
-  A->>DB: SELECT usuario por correo
-  A->>A: bcrypt.compare(password, contrasenia_hash)
-  alt incorrecto o cuenta inactiva
-    A-->>R: 401 "Credenciales incorrectas"
-  else correcto
-    A->>A: jwt.sign({rol}, JWT_SECRET, HS256, sub=correo, 1h, iss, aud)
-    A-->>R: 200 {accessToken, tokenType, expiresIn}
-  end
-  R->>A: GET /api/auth/me Authorization: Bearer token
-  A->>A: jwt.verify: firma, HS256, exp, iss, aud
-  alt token ausente, alterado o vencido
-    A-->>R: 401
-  else válido
-    A->>DB: SELECT perfil (sin hash)
-    A-->>R: 200
-  end
+    participant F as Frontend React
+    participant B as API Express
+    participant DB as PostgreSQL
+
+    F->>B: POST /api/v1/auth/login
+    B->>DB: Consultar usuario
+    DB-->>B: Datos del usuario
+    B->>B: Validar contraseña con bcrypt
+    alt Credenciales válidas y cuenta activa
+        B-->>F: HTTP 200 y token JWT
+    else Autenticación incorrecta
+        B-->>F: HTTP 401
+    end
+    F->>B: Petición con Authorization Bearer
+    B->>B: Verificar JWT
+    B->>DB: Consultar usuario activo y rol actual
+    B-->>F: Respuesta según permisos
 ```
 
-**Gestión de contraseñas.** Se almacenan utilizando **bcrypt con factor de costo 12**. El registro restringe la longitud de las contraseñas entre 8 y 72 caracteres (límite operativo de bytes en bcrypt). Las consultas de perfil excluyen explícitamente el campo `contrasenia_hash`.
+### Control de acceso
 
-**Flujo JWT.** Al autenticar un usuario se firma un token **HS256** utilizando `JWT_SECRET` con los siguientes claims:
-- `sub`: correo electrónico del usuario
-- `rol`: rol asignado en base de datos
-- `exp`: expiración fijada en 1 hora
-- `iss`: `ferreteria-api`
-- `aud`: `ferreteria-web`
+- Los usuarios registrados públicamente reciben el rol Cliente registrado.
+- El administrador puede gestionar usuarios y permisos.
+- Los administradores utilizan correos del dominio `@maestros.cl`.
+- Se restringe la modificación de perfiles de otros usuarios.
+- Los pedidos se gestionan mediante los roles Administrador y Vendedor.
+- Los clientes solo pueden acceder a sus propias compras y carritos.
+- Los permisos se comprueban en el backend y no únicamente en el frontend.
 
-El middleware `autenticar` valida la firma, restringe el algoritmo a `HS256` (bloqueando ataques de tipo `alg: none`), y verifica expiración, emisor y audiencia.
+### Otras medidas implementadas
 
-**Control de acceso y permisos:**
-- El rol se asigna exclusivamente en el servidor (`'cliente'` por defecto en el registro). El primer administrador se generará mediante el script `src/bd/crearAdmin.js`.
-- Las rutas administrativas se protegen mediante `requerirRol('admin')`, retornando HTTP 403 ante permisos insuficientes.
-- Validación de propiedad de recursos (prevención de OWASP API1: BOLA) planificada para evitar acceso horizontal entre usuarios.
+- Consultas SQL parametrizadas.
+- Validación de datos de entrada.
+- Configuración de CORS mediante `FRONTEND_URL`.
+- Cabeceras HTTP mediante Helmet.
+- Limitación de peticiones mediante express-rate-limit.
+- Manejo centralizado de errores.
+- Transacciones SQL para compras y actualización de stock.
+- Variables de entorno para credenciales y secretos.
+- Soporte para SSL hacia Amazon RDS mediante `DB_SSL=true` y validación del certificado `global-bundle.pem`.
 
-**Vigencia y cierre de sesión:**
-- Al expirar el token (1 hora), la API retorna HTTP 401 y el frontend redirige al inicio de sesión.
-- El cierre de sesión elimina el token en el cliente. Como mejora futura se contempla un campo `version_token` en base de datos para invalidación en servidor.
-- El endpoint `/me` verifica que el usuario mantenga el estado `activo = true`.
+### Mejoras futuras
 
-**Medidas adicionales y riesgos conocidos:**
-- Límite de 10 intentos de login cada 15 minutos por dirección IP (`express-rate-limit`).
-- Mensajes de error genéricos ante fallos de autenticación para evitar enumeración de usuarios.
-- La conexión SSL hacia RDS utiliza actualmente `rejectUnauthorized: false`; se actualizará para validar el certificado raíz `global-bundle.pem` de AWS RDS.
-- El servicio opera actualmente sobre HTTP en el puerto 3000; queda pendiente la configuración de HTTPS mediante proxy inverso.
-- La contraseña de ejemplo en `src/bd/usuario.sql` debe ser reemplazada antes de su ejecución en producción.
+- Configuración de HTTPS en el entorno público.
+- Implementación de revocación de tokens en el servidor.
+- Revisión y actualización periódica de dependencias.
 
-**Referencias técnicas:**
-- OWASP. *Password Storage Cheat Sheet*. https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
-- OWASP. *JSON Web Token Cheat Sheet*. https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
-- OWASP. *API1:2023 Broken Object Level Authorization*. https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
-- IETF. *RFC 7519: JSON Web Token*. https://datatracker.ietf.org/doc/html/rfc7519
-- IETF. *RFC 8725: JWT Best Current Practices*. https://datatracker.ietf.org/doc/html/rfc8725
-- Express. *Production Best Practices: Security*. https://expressjs.com/en/advanced/best-practice-security.html
-- AWS. *Using SSL/TLS to encrypt a connection to a DB instance*. https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html
+## 8. Ejecución y despliegue
 
-## 8. Ejecución y verificación en EC2
+### Requisitos previos
 
-**Requisitos de infraestructura:**
-- Instancia EC2 Ubuntu en la misma VPC que RDS con Node.js 24, npm, `git` y `postgresql-client`.
-- Grupo de seguridad de EC2 con puertos TCP 22 y 3000 habilitados.
-- Grupo de seguridad de RDS con puerto TCP 5432 abierto únicamente para el grupo de seguridad de la EC2.
+- Node.js 24 LTS compatible con las dependencias del proyecto.
+- npm.
+- Base de datos PostgreSQL con la estructura actualizada del sistema.
+- Configuración de acceso entre AWS EC2 y Amazon RDS.
 
-**Variables de entorno (`.env`):**
-
-| Variable | Descripción |
-| --- | --- |
-| `PORT` | Puerto de escucha del servidor (ej. `3000`) |
-| `FRONTEND_URL` | Origen permitido por CORS (ej. `http://localhost:5173`) |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Parámetros de conexión a PostgreSQL en RDS (`DB_NAME=ferreteria`) |
-| `JWT_SECRET` | Clave secreta aleatoria para firma de tokens |
-| `JWT_ISSUER`, `JWT_AUDIENCE` | Identificadores de emisor y audiencia (`ferreteria-api`, `ferreteria-web`) |
-
-**Despliegue y prueba básica:**
+### Instalación
 
 ```bash
 git clone https://github.com/Jotax33/BackendFerreteriaMaestros.git
 cd BackendFerreteriaMaestros
-npm install
-nano .env
-psql -h <endpoint-rds> -U postgres -d ferreteria -f src/bd/schema.sql
-psql -h <endpoint-rds> -U postgres -d ferreteria -f src/bd/seed.sql
+npm ci
+```
+
+### Variables de entorno
+
+Crear un archivo `.env` en la raíz del proyecto.
+
+| Variable | Descripción |
+| --- | --- |
+| PORT | Puerto del servidor |
+| FRONTEND_URL | Orígenes autorizados mediante CORS |
+| DB_HOST | Dirección del servidor PostgreSQL |
+| DB_PORT | Puerto de PostgreSQL |
+| DB_NAME | Nombre de la base de datos |
+| DB_USER | Usuario de conexión |
+| DB_PASSWORD | Contraseña de conexión |
+| DB_SSL | Habilita la conexión mediante SSL |
+| JWT_SECRET | Secreto de firma de JWT |
+| JWT_ISSUER | Emisor del token |
+| JWT_AUDIENCE | Audiencia del token |
+
+Las credenciales reales no deben publicarse en el repositorio.
+
+### Ejecución en desarrollo
+
+```bash
 npm run dev
+```
+
+### Ejecución en producción
+
+```bash
+npm start
+```
+
+### Ejecución mediante PM2
+
+Con PM2 instalado:
+
+```bash
+pm2 start ecosystem.config.cjs
+pm2 status
+pm2 save
+```
+
+### Verificación del servidor
+
+```bash
 curl http://localhost:3000/health
 ```
 
-**Matriz de pruebas:**
+Respuesta esperada:
 
-| Caso de prueba | Resultado esperado | Estado |
-| --- | --- | --- |
-| Conexión EC2 -> RDS vía `psql` | Conexión cifrada con TLS | Completado (laboratorio RDS) |
-| Ejecución de `schema.sql` | Creación de las 5 tablas | Pendiente de verificación final |
-| `GET /health` | HTTP 200 `{"estado":"ok"}` | Pendiente de verificación final |
-| Registro de usuario (`POST /api/auth/register`) | HTTP 201, rol asignado `cliente` | Pendiente de montaje en `app.js` |
-| Inicio de sesión válido (`POST /api/auth/login`) | HTTP 200 con token JWT | Pendiente de montaje en `app.js` |
-| Inicio de sesión inválido | HTTP 401 con mensaje genérico | Pendiente de montaje en `app.js` |
-| Consulta a `/me` sin token o token alterado | HTTP 401 | Pendiente de montaje en `app.js` |
+```json
+{
+  "estado": "ok"
+}
+```
 
-**Casos pendientes de validación:** token expirado, rol insuficiente (HTTP 403), correo duplicado (HTTP 409), aislamiento de datos entre usuarios y validación de stock insuficiente en compras (HTTP 409).
+## 9. Pruebas automatizadas y cobertura
 
-## 9. Estado del avance
+Las pruebas del backend fueron desarrolladas utilizando Vitest y Supertest.
 
-| Componente | Diseñado | Implementado | Probado |
-| --- | --- | --- | --- |
-| Infraestructura EC2 + RDS privada | Sí | Sí | Sí (laboratorio) |
-| Modelo de datos (`schema.sql`) y diagrama ER | Sí | Sí | Pendiente |
-| Pool de conexión y endpoint `/health` | Sí | Sí | Pendiente |
-| Registro, login JWT y `/me` | Sí | En avance (falta montar rutas) | No |
-| Middlewares de autenticación y roles | Sí | Sí | No |
-| Manejo de errores uniforme | Sí | Sí | No |
-| Gestión de usuarios (CRUD / desactivación) | Sí | No | No |
-| CRUD de productos | Sí | No | No |
-| Flujo de compras con validación de stock | Sí | No | No |
-| Documentación Swagger | Sí | En avance | No |
-| Script de creación de administrador | Sí | En avance | No |
-| Gestión de procesos con pm2 en EC2 | Sí | No | No |
+Para evitar modificaciones en la base de datos de producción, se utiliza PGlite como una base PostgreSQL embebida y aislada. El entorno de pruebas ejecuta los scripts de creación de tablas y migraciones necesarios para evaluar las funcionalidades del sistema.
 
-**Dificultades identificadas y correcciones planificadas:**
-- Redundancia de claves foráneas en la tabla `compras` (`id_usuario` y `correo`); se simplificará manteniendo únicamente `id_usuario`.
-- Detención del proceso Node al cerrar la sesión SSH en EC2; se resolverá ejecutando la aplicación mediante `pm2`.
-- Sensibilidad a mayúsculas y minúsculas en rutas de importación dentro de Linux (`middlewares/validar.js` vs `midlewares/validad.js`, y `AppError.js` vs `appError.js`); requieren normalización antes de montar `authRoutes`.
-- Reemplazo de la estructura preliminar de la tabla `productos` usada en laboratorio por la definición definitiva de `schema.sql`.
+No es necesario mantener el servidor backend ni Amazon RDS en ejecución para realizar estas pruebas.
 
-**Próximos pasos:**
-1. Normalizar los nombres de archivos e imports y montar `app.use('/api/auth', authRoutes)` en `app.js`.
-2. Completar la especificación Swagger en `src/docs/swagger.js` y el script `src/bd/crearAdmin.js`.
-3. Implementar los endpoints de administración de usuarios.
-4. Implementar el CRUD de productos.
-5. Implementar el módulo de compras con transacciones SQL y validación de stock.
-6. Configurar `pm2` en la instancia EC2.
-7. Integrar los endpoints con el cliente React.
+### Ejecutar todas las pruebas
+
+```bash
+npm test
+```
+
+### Ejecutar pruebas en modo interactivo
+
+```bash
+npm run test:watch
+```
+
+### Ejecutar pruebas con cobertura
+
+```bash
+npm run test:cov
+```
+
+### Resultados de las pruebas
+
+| Archivo | Pruebas aprobadas |
+| --- | ---: |
+| `usuarios.test.js` | 21 |
+| `carrito-cuenta.test.js` | 13 |
+| `contacto-productos.test.js` | 12 |
+| `compras-categorias-reportes.test.js` | 10 |
+| `seguridad-vistos.test.js` | 7 |
+| **Total** | **63** |
+
+### Resultados de cobertura
+
+| Indicador | Cobertura |
+| --- | ---: |
+| Sentencias | 92,12 % |
+| Ramas | 82,37 % |
+| Funciones | 100 % |
+| Líneas | 94,52 % |
+
+### Funcionalidades evaluadas
+
+- Registro e inicio de sesión.
+- Validación de usuarios y roles.
+- Seguridad de endpoints.
+- Administración de productos.
+- Gestión de categorías.
+- Operaciones del carrito.
+- Validación de stock.
+- Compras y transacciones.
+- Cuenta corriente.
+- Gestión y cancelación de pedidos.
+- Reportes.
+- Formulario de contacto.
+- Historial de productos vistos.
+
+### Informe de cobertura
+
+Después de ejecutar las pruebas, el informe se genera en:
+
+`coverage/index.html`
+
+La carpeta `coverage/` se encuentra excluida del control de versiones mediante `.gitignore`.
+
+### Distribución de responsabilidades del equipo
+
+| Integrante | Módulo asignado inicialmente |
+| --- | --- |
+| Juan Jara | Usuarios, autenticación y roles |
+| Isahac Zapata | Catálogo de productos |
+| Matías Pizarro | Compras, pedidos y control de stock |
+
+## 10. Estado final del proyecto
+
+El proyecto Ferretería Los Maestros cuenta con una aplicación frontend desarrollada en React, integrada con un backend REST desarrollado en Express y una base de datos PostgreSQL.
+
+La solución incorpora autenticación, autorización mediante roles, gestión de productos, categorías, carrito de compras, pedidos, cuenta corriente, reportes y validación de stock.
+
+Ambos proyectos cuentan con pruebas automatizadas e informes de cobertura que permiten verificar el funcionamiento de las funcionalidades implementadas.
+### Documentación complementaria
+| GoogleDrive     : |
+| GitHub Frontend : https://github.com/21Century03/Ferreteria_React|
+| GitHub Backend  : https://github.com/Jotax33/BackendFerreteriaMaestros|
