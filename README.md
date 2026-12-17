@@ -475,6 +475,7 @@ La solución incorpora autenticación, autorización mediante roles, gestión de
 
 Ambos proyectos cuentan con pruebas automatizadas e informes de cobertura que permiten verificar el funcionamiento de las funcionalidades implementadas.
 ### Documentación complementaria
-| GoogleDrive     : |
+| GoogleDrive     : | https://drive.google.com/file/d/1J4wp9V9Yks60cIAfpRyrjFmx8pJx2Hxu/view?usp=sharing | Video ETF
+| GoogleDrive     : | https://drive.google.com/drive/folders/1QQqW365clmMUFIEWIqPQRQM4gOW2Atwf?usp=sharing | Carpeta ETF
 | GitHub Frontend : https://github.com/21Century03/Ferreteria_React|
 | GitHub Backend  : https://github.com/Jotax33/BackendFerreteriaMaestros|
