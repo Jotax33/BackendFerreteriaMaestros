@@ -1,5 +1,4 @@
-import 'dotenv/config';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcrypt';
 import app from '../app.js';
@@ -21,7 +20,6 @@ async function loginToken(email) {
 
 beforeAll(async () => {
   const hash = await bcrypt.hash(PASS, 4);
-  await pool.query('DELETE FROM usuarios WHERE email LIKE $1', ['test.%']);
   const ins = (n, e, rol) => pool.query(
     'INSERT INTO usuarios (nombre,email,password_hash,rol_id) VALUES ($1,$2,$3,$4) RETURNING id', [n, e, hash, rol]);
   idAdmin = (await ins('Admin Test', correos.admin, 1)).rows[0].id;
@@ -31,10 +29,7 @@ beforeAll(async () => {
   tokenCliente = await loginToken(correos.cliente);
 });
 
-afterAll(async () => {
-  await pool.query('DELETE FROM usuarios WHERE email LIKE $1', ['test.%']);
-  await pool.end();
-});
+
 
 const conToken = (t) => ({ Authorization: `Bearer ${t}` });
 
